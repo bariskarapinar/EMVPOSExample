@@ -20,6 +20,9 @@ import java.util.Locale;
  */
 public class PinBlockCalculator {
 
+    /**
+     * Data Transfer Object holding clear PIN field, PAN field, calculated PIN block hex, and explanation breakdown.
+     */
     public static class PinBlockResult {
         public String pinBlockHex;
         public String clearPinFieldHex;
@@ -37,32 +40,36 @@ public class PinBlockCalculator {
     public static PinBlockResult calculateIso0(String pin, String pan) {
         PinBlockResult result = new PinBlockResult();
 
-        if (pin == null) pin = "1234";
-        if (pan == null || pan.length() < 13) pan = "4543123456789012";
+        // Step 1: Validate input strings and set fallback default values
+        if (pin == null) pin = "1234"; // Default clear PIN digits
+        if (pan == null || pan.length() < 13) pan = "4543123456789012"; // Default test PAN
 
-        // Step 1: Format Clear PIN Field (0 + PIN Length + PIN Digits + 'F' Fill)
+        // Step 2: Format Clear PIN Field (16 Hex Digits / 8 Bytes)
+        // Format: Header '0' + PIN Length in Hex + PIN Digits + Fill 'F' padding to 16 hex digits
         StringBuilder pinSb = new StringBuilder();
         pinSb.append("0").append(String.format(Locale.US, "%X", pin.length())).append(pin);
         while (pinSb.length() < 16) {
-            pinSb.append("F");
+            pinSb.append("F"); // Pad remaining positions with 'F'
         }
         result.clearPinFieldHex = pinSb.toString();
 
-        // Step 2: Format PAN Field (0000 + PAN rightmost 12 digits excluding Luhn check digit)
+        // Step 3: Format PAN Field (16 Hex Digits / 8 Bytes)
+        // Format: '0000' + PAN rightmost 12 digits excluding the final Luhn check digit
         String pan12 = pan.substring(pan.length() - 13, pan.length() - 1);
         result.panFieldHex = "0000" + pan12;
 
-        // Step 3: Execute Bitwise XOR (Clear PIN Field XOR PAN Field)
+        // Step 4: Convert hex string fields to raw 8-byte buffers
         byte[] pinBytes = HexUtils.hexToBytes(result.clearPinFieldHex);
         byte[] panBytes = HexUtils.hexToBytes(result.panFieldHex);
-        byte[] xorBytes = new byte[8];
+        byte[] xorBytes = new byte[8]; // 8-byte PIN Block payload buffer
 
+        // Step 5: Execute Bitwise XOR (Clear PIN Field XOR PAN Field)
         for (int i = 0; i < 8; i++) {
-            xorBytes[i] = (byte) (pinBytes[i] ^ panBytes[i]);
+            xorBytes[i] = (byte) (pinBytes[i] ^ panBytes[i]); // Bitwise XOR calculation
         }
         result.pinBlockHex = HexUtils.bytesToHex(xorBytes);
 
-        // Step 4: Build Educational Step-by-Step Explanation
+        // Step 6: Build Educational Step-by-Step Explanation
         StringBuilder sb = new StringBuilder();
         sb.append("--- ISO 9564-1 Format 0 (ISO-0 / ANSI X9.8) PIN Block Calculation ---\n");
         sb.append("Inputs: PIN = ").append(pin).append(" | PAN = ").append(pan).append("\n\n");
@@ -86,15 +93,17 @@ public class PinBlockCalculator {
         PinBlockResult result = new PinBlockResult();
         if (pin == null) pin = "1234";
 
+        // Format 1: Header '1' + PIN Length in Hex + PIN Digits + Random Transaction Fill
         StringBuilder sb = new StringBuilder();
         sb.append("1").append(String.format(Locale.US, "%X", pin.length())).append(pin);
-        String randomPad = "A1B2C3D4E5F67890";
+        String randomPad = "A1B2C3D4E5F67890"; // Transaction-unique random padding
         sb.append(randomPad.substring(0, 16 - sb.length()));
 
         result.pinBlockHex = sb.toString();
         result.clearPinFieldHex = result.pinBlockHex;
         result.panFieldHex = "N/A (Format 1 does not use PAN XOR)";
 
+        // Build explanation summary
         result.explanation = "--- ISO 9564-1 Format 1 PIN Block ---\n" +
                 "Format: 1 + Length + PIN + Random Transaction Padding\n" +
                 "Generated PIN Block: " + result.pinBlockHex + "\n";
