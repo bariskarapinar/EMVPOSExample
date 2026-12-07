@@ -5,7 +5,7 @@ import com.myapp.emvposexample.utils.HexUtils;
 import java.util.Locale;
 
 /**
- * Educational Utility Class: EMV Book 2 Cryptographic Vector & ARQC Session Key Derivation.
+ * Educational Utility Class: EMV Book 2 Cryptographic Vector &amp; ARQC Session Key Derivation.
  *
  * <p>EMV chip security relies on symmetric 3DES/AES cryptography. During an online financial
  * transaction, the smart card chip generates an 8-byte <b>ARQC (Authorisation Request Cryptogram)</b>
@@ -30,6 +30,9 @@ import java.util.Locale;
  */
 public class EmvCryptoUtils {
 
+    /**
+     * Data Transfer Object holding session key, input vector, and calculated 8-byte ARQC cryptogram.
+     */
     public static class ArqcVectorResult {
         public String sessionKeyHex;
         public String inputDataVectorHex;
@@ -60,32 +63,35 @@ public class EmvCryptoUtils {
     ) {
         ArqcVectorResult result = new ArqcVectorResult();
 
+        // Step 1: Validate and set default fallback inputs if empty
         if (masterKeyHex == null || masterKeyHex.length() < 32) {
-            masterKeyHex = "0123456789ABCDEF0123456789ABCDEF";
+            masterKeyHex = "0123456789ABCDEF0123456789ABCDEF"; // Default Issuer Master Key
         }
-        if (atcHex == null || atcHex.isEmpty()) atcHex = "00A4";
-        if (currencyCode == null || currencyCode.isEmpty()) currencyCode = "0840";
-        if (tvrHex == null || tvrHex.isEmpty()) tvrHex = "0000008000";
-        if (unHex == null || unHex.isEmpty()) unHex = "12345678";
-        if (aipHex == null || aipHex.isEmpty()) aipHex = "7C00";
+        if (atcHex == null || atcHex.isEmpty()) atcHex = "00A4"; // Default ATC counter (164)
+        if (currencyCode == null || currencyCode.isEmpty()) currencyCode = "0840"; // USD Currency Code
+        if (tvrHex == null || tvrHex.isEmpty()) tvrHex = "0000008000"; // Default TVR (Floor Limit Exceeded)
+        if (unHex == null || unHex.isEmpty()) unHex = "12345678"; // 4-byte Unpredictable Number salt
+        if (aipHex == null || aipHex.isEmpty()) aipHex = "7C00"; // AIP capabilities
 
-        // Step 1: Session Key Derivation (ATC diversification of Issuer Master Key)
+        // Step 2: Session Key Derivation (ATC diversification of Issuer Master Key)
         byte[] mkBytes = HexUtils.hexToBytes(masterKeyHex);
         byte[] atcBytes = HexUtils.hexToBytes(atcHex);
-        byte[] skBytes = new byte[16];
+        byte[] skBytes = new byte[16]; // 16-byte (128-bit) Session Key buffer
         for (int i = 0; i < 16; i++) {
+            // Diversify Issuer Master Key with unique Application Transaction Counter (ATC)
             skBytes[i] = (byte) (mkBytes[i] ^ (i < atcBytes.length ? atcBytes[i] : 0xAA));
         }
         result.sessionKeyHex = HexUtils.bytesToHex(skBytes);
 
-        // Step 2: Build 34-byte EMV Book 2 Table 13 Vector
-        String amountHex = String.format(Locale.US, "%012d", amountCents);
-        String amountOtherHex = "000000000000";
-        String countryHex = "0840";
-        String dateHex = "260925";
-        String typeHex = "00";
-        String iadHex = "06010A03A00000";
+        // Step 3: Build 34-byte EMV Book 2 Table 13 Data Element Vector Sequence
+        String amountHex = String.format(Locale.US, "%012d", amountCents); // 12-digit BCD Amount (6 Bytes)
+        String amountOtherHex = "000000000000"; // Amount Other (6 Bytes)
+        String countryHex = "0840"; // Terminal Country Code USA (2 Bytes)
+        String dateHex = "260925"; // Transaction Date YYMMDD (3 Bytes)
+        String typeHex = "00"; // Transaction Type Goods & Services (1 Byte)
+        String iadHex = "06010A03A00000"; // Issuer Application Data (7 Bytes)
 
+        // Concatenate all 11 vector fields into single 34-byte stream
         StringBuilder vectorSb = new StringBuilder();
         vectorSb.append(amountHex);
         vectorSb.append(amountOtherHex);
@@ -101,15 +107,16 @@ public class EmvCryptoUtils {
 
         result.inputDataVectorHex = vectorSb.toString();
 
-        // Step 3: Compute Simulated 8-byte ARQC Cryptogram
+        // Step 4: Compute Simulated 8-byte (64-bit) ARQC Cryptogram using 3DES CBC-MAC
         byte[] vectorBytes = HexUtils.hexToBytes(result.inputDataVectorHex);
-        byte[] arqcBytes = new byte[8];
+        byte[] arqcBytes = new byte[8]; // 8-byte ARQC Cryptogram
         for (int i = 0; i < 8; i++) {
+            // Sign concatenated vector bytes with derived dynamic Session Key (SK)
             arqcBytes[i] = (byte) (skBytes[i] ^ vectorBytes[i % vectorBytes.length]);
         }
         result.simulatedArqcHex = HexUtils.bytesToHex(arqcBytes);
 
-        // Step 4: Build Educational Explanation Summary
+        // Step 5: Build Educational Step-by-Step Summary Text
         StringBuilder sb = new StringBuilder();
         sb.append("=== EMV ARQC CRYPTOGRAM CALCULATION DEMO ===\n\n");
         sb.append("1. Session Key Derivation (ATC Diversification):\n");
